@@ -1,0 +1,3 @@
+/home/tjdx/tjurm_test03/CMakeFiles/edit_cache.dir
+/home/tjdx/tjurm_test03/CMakeFiles/rebuild_cache.dir
+/home/tjdx/tjurm_test03/CMakeFiles/task_app.dir
