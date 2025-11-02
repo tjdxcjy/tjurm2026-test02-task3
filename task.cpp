@@ -20,31 +20,42 @@ const float ARMOR_HEIGHT = 50.0f;  // 灯条高度（高）
 class LightBar {
 public:
     std::vector<cv::Point> contour;
-    cv::Point2f top, bottom;  // 上下端点
-    float length;             // 灯条长度
+    cv::Point2f left_top, left_bottom;  // 左边缘上下点（需求关键）
+    cv::Point2f right_top, right_bottom;// 右边缘上下点（需求关键）
+    float length;                       // 仅保留长度用于筛选
 
     LightBar(const std::vector<cv::Point>& cnt) {
-        contour = cnt;
+        // 1. 得到灯条旋转矩形
+         contour = cnt;
         cv::RotatedRect rect = cv::minAreaRect(contour);
-        cv::Point2f pts[4];
-        rect.points(pts);
-        
-        float maxDist = 0;
-        for (int i = 0; i < 4; ++i) {
-            for (int j = i + 1; j < 4; ++j) {
-                float dist = cv::norm(pts[i] - pts[j]);
-                if (dist > maxDist) {
-                    maxDist = dist;
-                    top = pts[i];
-                    bottom = pts[j];
-                }
-            }
-        }
-        if (top.y > bottom.y) std::swap(top, bottom);
-        length = maxDist;
+        cv::Point2f center = rect.center;
+        float w = rect.size.width, h = rect.size.height;
+        float angle = rect.angle * CV_PI / 180.0f; // 角度转弧度
+
+        // 2. 计算灯条长度（取旋转矩形长边）
+        length = std::max(w, h);
+        float thick = std::min(w, h); // 灯条厚度（短边）
+
+        // 3. 计算边缘偏移向量（垂直于灯条长度方向）
+        cv::Point2f offset( (thick/2)*sin(angle), -(thick/2)*cos(angle) );
+        cv::Point2f left_c = center - offset;  // 左边缘中心
+        cv::Point2f right_c = center + offset; // 右边缘中心
+
+        // 4. 计算长度方向单位向量（确定上下方向）
+        cv::Point2f len_dir( sin(angle), cos(angle) ); // 沿长度方向的单位向量
+        if (h < w) len_dir = cv::Point2f( cos(angle), -sin(angle) ); // 处理宽>高的情况
+
+        // 5. 得到左/右边缘的上下点
+        left_top = left_c - len_dir * (length/2);
+        left_bottom = left_c + len_dir * (length/2);
+        right_top = right_c - len_dir * (length/2);
+        right_bottom = right_c + len_dir * (length/2);
+
+        // 确保上下点顺序（y小为上，y大为下）
+        if (left_top.y > left_bottom.y) std::swap(left_top, left_bottom);
+        if (right_top.y > right_bottom.y) std::swap(right_top, right_bottom);
     }
 };
-
 // 装甲板类：存储一对灯条和四个端点
 class ArmorPlate {
 public:
@@ -52,10 +63,10 @@ public:
     cv::Point2f pts[4];  // 端点顺序：左灯上、左灯下、右灯下、右灯上
 
     ArmorPlate(const LightBar& l, const LightBar& r) : left(l), right(r) {
-        pts[0] = left.top;
-        pts[1] = left.bottom;
-        pts[2] = right.bottom;
-        pts[3] = right.top;
+        pts[0] = l.left_top;
+        pts[1] = l.left_bottom;
+        pts[2] = r.right_bottom;
+        pts[3] = r.right_top;
     }
 };
 
@@ -137,8 +148,8 @@ int main() {
                 
 
                 // 条件：间距
-                float centerXL = (l.top.x + l.bottom.x) / 2;
-                float centerXR = (r.top.x + r.bottom.x) / 2;
+                float centerXL = (l.left_top.x + l.left_bottom.x) / 2;
+                float centerXR = (r.right_top.x + r.right_bottom.x) / 2;
                 float horizontalDist = std::abs(centerXL - centerXR);
                 if (horizontalDist < ARMOR_WIDTH * 0.3 ) continue;
 
@@ -172,13 +183,13 @@ int main() {
             draw3DCoordinate(frame, rvec, tvec, cameraMatrix, distCoeffs, 50);
 
 
-        }
+        
 
         // 显示结果
         cv::imshow("Armor Detection", frame);
         if (cv::waitKey(400) == 'q') break;
     }
-
+    }
     cap.release();
     cv::destroyAllWindows();
     return 0;
